@@ -1,0 +1,224 @@
+                            Libspace Code
+Config:
+Db.js:
+         import mongoose from "mongoose";
+
+const connectDb = () => {
+  mongoose
+    .connect(process.env.MONGO_URI)
+    .then((res) => {
+      console.log("Connected to mongodb");
+    })
+    .catch((err) => {
+      console.log("Error while connection", err);
+    });
+};
+
+export default connectDb;
+
+Controllers:
+Authcontrollers.js:
+
+        import User from "../models/user.model.js";
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import BlackList from "../models/blackListerToken.js";
+
+const userController = {
+  registerUser: async (req, res) => {
+    const { name, email, password } = req.body;
+    try {
+      if (!name || !email || !password) {
+        return res.json({
+          success: false,
+          message: "All details are required...",
+        });
+      }
+
+      const checkExists = await User.find({ email: email });
+      console.log(checkExists);
+      if (checkExists.length !== 0) {
+        return res.json({
+          success: false,
+          message: "Account already exists, please login",
+        });
+      }
+      const hashPassword = await bcrypt.hash(password, 10);
+      const newUser = new User({
+        name,
+        email,
+        password: hashPassword,
+      });
+      newUser.save();
+
+      return res.json({
+        success: true,
+        message: "User registered successfully!",
+      });
+    } catch (error) {
+      return res.json({
+        success: false,
+        error: error.message,
+      });
+    }
+  },
+  loginUser: async (req, res) => {
+    const { email, password } = req.body;
+
+    console.log("Email", email, "Password", password);
+    try {
+      if (!email || !password) {
+        return res.json({
+          success: false,
+          message: "All fields are required.",
+        });
+      }
+      const checkExists = await User.find({ email: email });
+      console.log(checkExists);
+      if (checkExists.length == 0) {
+        return res.json({
+          success: false,
+          message: "Account , doesn't exists.",
+        });
+      }
+
+      await bcrypt.compare(password, checkExists[0].password, (err, result) => {
+        console.log(result);
+        if (result) {
+          const token = jwt.sign(
+            { id: checkExists[0]._id, email: checkExists[0].email },
+            process.env.SECRET_KEY,
+            {
+              expiresIn: "1h",
+            },
+          );
+          return res.status(200).send({
+            msg: "Logged In Successfully",
+            token: token,
+            user: checkExists,
+          });
+        } else {
+          console.error("Error", err);
+          return res.status(404).send({ err: err });
+        }
+      });
+    } catch (error) {
+      return res.status(400).send({ error: error });
+    }
+  },
+  deleteUser: async (req, res) => {
+    try {
+      const { userId } = req.params;
+      let findUser = await User.findById({ _id: userId });
+
+      if (!findUser) {
+        return res.status(404).send({ msg: "user not found" });
+      }
+
+      await User.findByIdAndDelete({ _id: userId });
+      res.status(200).send({ msg: "User deleted successfully" });
+    } catch (error) {
+      res.status(403).json({
+        status: false,
+        message: error.message,
+      });
+    }
+  },
+  logoutUser: async (req, res) => {
+    let token = req.headers.authorization.split(" ")[1];
+    let blackList = await BlackList.findOne({ token: token });
+    if (blackList) {
+      return res
+        .status(401)
+        .send({ msg: "User has already logged out, please login" });
+    } else {
+      res.status(200).send({ msg: "User has logged out successfully" });
+      let blackListedToken = new BlackList({
+        token: token,
+      });
+      await blackListedToken.save();
+    }
+  },
+};
+export default userControllers:
+
+
+index.js:
+
+      import express from "express";
+import dotenv from "dotenv";
+import connectDb from "./Config/db.js";
+import userRouter from "./routes/user.route.js";
+import bookRouter from "./routes/book.route.js";
+dotenv.config();
+
+const app = express();
+
+app.use(express.json());
+
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+  connectDb();
+  console.log(`Our server is working at PORT :${PORT}`);
+});
+
+app.use("/api/authuser", userRouter);
+app.use("/api/book", bookRouter);
+
+
+package.json:
+
+
+{
+  "name": "my-libspace",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "nodemon  src/ index.js",
+    "dev": "nodemon src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.2.4",
+    "nodemon": "^3.1.11"
+  } }
+
+Book.model.js:
+
+     import mongoose from "mongoose";
+
+const bookSchema = new mongoose.Schema({
+  url: {
+    type: String,
+    required: true,
+  },
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    required: true,
+  },
+  title: {
+    type: String,
+    required: true,
+  },
+  author: {
+    type: String,
+    required: true,
+  },
+});
+let Book = mongoose.model("Book", bookSchema);
+export default Book;
+
+
+
+
